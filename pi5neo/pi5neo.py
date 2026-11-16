@@ -60,6 +60,9 @@ class Pi5Neo:
         quiet_mode: bool = False,
         preamble_bytes: int = 0
     ):
+        if preamble_bytes < 0:
+            raise ValueError(f"preamble_bytes must be non-negative, got {preamble_bytes!r}")
+
         self.num_leds = num_leds
         self.pixel_type = pixel_type
         self.quiet_mode = quiet_mode
