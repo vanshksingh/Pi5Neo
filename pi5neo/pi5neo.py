@@ -58,12 +58,38 @@ class Pi5Neo:
         spi_speed_khz: int = 800,
         pixel_type: EPixelType = EPixelType.GRB,
         quiet_mode: bool = False,
-        preamble_bytes: int = 0
+        preamble_bytes: int = 0,
+        *,
+        max_brightness: float = 100,
     ):
+        """Initialize the Pi5Neo driver.
+
+        Parameters
+        ----------
+        spi_device : str
+            Path to the SPI device (default ``'/dev/spidev0.0'``).
+        num_leds : int
+            Number of LEDs on the strip (default ``10``).
+        spi_speed_khz : int
+            SPI bus speed in kHz (default ``800``).
+        pixel_type : EPixelType
+            Color channel ordering (default ``EPixelType.GRB``).
+        quiet_mode : bool
+            Suppress stdout status messages when ``True`` (default ``False``).
+        preamble_bytes : int
+            Number of leading zero bytes prepended to the SPI frame (default ``0``).
+            Raises ``ValueError`` if negative.
+        max_brightness : float
+            Strip-level brightness limit as a percentage from ``0`` to ``100``
+            (default ``100``). Raises ``ValueError`` if outside ``0`` to ``100``.
+        """
         if preamble_bytes < 0:
             raise ValueError(f"preamble_bytes must be non-negative, got {preamble_bytes!r}")
+        if not (0 <= max_brightness <= 100):
+            raise ValueError(f"max_brightness must be between 0 and 100, got {max_brightness!r}")
 
         self.num_leds = num_leds
+        self.max_brightness = max_brightness / 100
         self.pixel_type = pixel_type
         self.quiet_mode = quiet_mode
         self.preamble_bytes = preamble_bytes
@@ -205,7 +231,11 @@ class Pi5Neo:
         idx = self.preamble_bytes
         for led in self.led_state:
             bitstream = self.color_to_spi_bitstream(
-                self.pixel_type, led.red, led.green, led.blue, led.white
+                self.pixel_type,
+                int(led.red * self.max_brightness),
+                int(led.green * self.max_brightness),
+                int(led.blue * self.max_brightness),
+                int(led.white * self.max_brightness),
             )
             self.raw_data[idx:idx + self.bytes_per_led] = bitstream
             idx += self.bytes_per_led
@@ -227,4 +257,3 @@ class Pi5Neo:
         self.update_strip(sleep_duration=None)
         self.close()
         return False
-
