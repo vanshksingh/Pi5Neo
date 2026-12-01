@@ -8,7 +8,7 @@ import warnings
 import functools
 from enum import Enum
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
 
 class EPixelType(Enum):
@@ -61,6 +61,7 @@ class Pi5Neo:
         preamble_bytes: int = 0,
         *,
         max_brightness: float = 100,
+        pixel_range: Optional[Sequence[int]] = None,
     ):
         """Initialize the Pi5Neo driver.
 
@@ -69,7 +70,7 @@ class Pi5Neo:
         spi_device : str
             Path to the SPI device (default ``'/dev/spidev0.0'``).
         num_leds : int
-            Number of LEDs on the strip (default ``10``).
+            Total number of LEDs on the strip (default ``10``).
         spi_speed_khz : int
             SPI bus speed in kHz (default ``800``).
         pixel_type : EPixelType
@@ -82,6 +83,10 @@ class Pi5Neo:
         max_brightness : float
             Strip-level brightness limit as a percentage from ``0`` to ``100``
             (default ``100``). Raises ``ValueError`` if outside ``0`` to ``100``.
+        pixel_range : Sequence[int] or None
+            Two inclusive LED indices ``[start, end]`` restricting ``fill_strip``,
+            ``clear_strip``, and ``set_led_color`` to a sub-range of the strip.
+            Defaults to ``None``, which targets the whole strip ``[0, num_leds - 1]``.
         """
         if preamble_bytes < 0:
             raise ValueError(f"preamble_bytes must be non-negative, got {preamble_bytes!r}")
@@ -90,6 +95,16 @@ class Pi5Neo:
 
         self.num_leds = num_leds
         self.max_brightness = max_brightness / 100
+        # Allows selectively controlling a sub-range of a daisy-chained strip
+        self.pixel_range = list(pixel_range) if pixel_range else [0, num_leds - 1]
+        if (
+            len(self.pixel_range) != 2
+            or not (0 <= self.pixel_range[0] <= self.pixel_range[1] < self.num_leds)
+        ):
+            raise ValueError(
+                f"pixel_range must be [start, end] with 0 <= start <= end < {self.num_leds}, "
+                f"got {self.pixel_range!r}"
+            )
         self.pixel_type = pixel_type
         self.quiet_mode = quiet_mode
         self.preamble_bytes = preamble_bytes
@@ -191,23 +206,25 @@ class Pi5Neo:
     # ------------------------------------------------------------------
 
     def clear_strip(self) -> None:
-        """Turn off every LED (sets all channels to 0)."""
+        """Turn off every LED in ``pixel_range`` (sets all channels to 0)."""
         self.fill_strip(0, 0, 0, 0)
 
     def fill_strip(self, red: int = 0, green: int = 0, blue: int = 0, white: int = 0) -> None:
-        """Set every LED on the strip to the same colour."""
-        self.led_state = [LEDColor(red, green, blue, white) for _ in range(self.num_leds)]
+        """Set every LED in ``pixel_range`` to the same colour."""
+        start, end = self.pixel_range
+        for i in range(start, end + 1):
+            self.led_state[i] = LEDColor(red, green, blue, white)
 
     def set_led_color(self, index: int, red: int, green: int, blue: int, white: int = 0) -> bool:
-        """Set the colour of a single LED by index. Returns False if index is out of range."""
-        if 0 <= index < self.num_leds:
+        """Set the colour of a single LED by index within ``pixel_range``. Returns False if out of range."""
+        if self.pixel_range[0] <= index <= self.pixel_range[1]:
             self.led_state[index] = LEDColor(red, green, blue, white)
             return True
         return False
 
     def set_led_color_object(self, index: int, color: LEDColor) -> bool:
-        """Set a single LED's colour using an LEDColor instance."""
-        if 0 <= index < self.num_leds:
+        """Set a single LED's colour using an LEDColor instance within ``pixel_range``."""
+        if self.pixel_range[0] <= index <= self.pixel_range[1]:
             self.led_state[index] = LEDColor(color.red, color.green, color.blue, color.white)
             return True
         return False
